@@ -159,7 +159,7 @@ Shell history, browsers, email and private chats are never read.
   | Sheet, local notes, repositories | Always: these are MyTT-only sources |
 
 - **Anything unclear goes to a holding queue**, `brain.intake_review`, rather than into the brain. A person decides in the portal, and the decision becomes a rule. That covers a project-related meeting with no project set (there is one today) and a new chat channel. Nothing reaches the brain on a guess.
-- **The intake job runs with its own database role.** That role can read `em_tracker` and write `brain`; nothing else can do both.
+- **The intake job runs with its own database role.** That role writes the brain and has no rights on `em_tracker` (D2 in the Phase 0 plan): `em_tracker` is read during the gather through the read-only Supabase connector, and only what is in scope is posted on.
 
 ## Design
 
