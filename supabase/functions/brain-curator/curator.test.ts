@@ -276,6 +276,39 @@ Deno.test("curator_batch_requeues", async () => {
   assertEquals(closed.status, "ok", "stopping early is not a failure");
 });
 
+Deno.test("curator_batch_requeues: the retry respects the deadline too", async () => {
+  // AC19 — found on mtb on 3 Dec: the 21:10 batch recorded two items, then its
+  // worker was killed at the platform's 150s limit and its run row was left
+  // "running". The deadline was checked before each item, but not before
+  // AC12's retry, so an invalid answer late in a batch bought a second full
+  // model call nobody had budgeted for. A retry that would pass the deadline
+  // must not start: the item goes back on the queue, uncounted, and the batch
+  // closes cleanly.
+  let clock = 0;
+  let calls = 0;
+  const d = deps({
+    take: () => Promise.resolve(queued(1)),
+    now: () => clock,
+    deadline: 100_000,
+    callModel: () => {
+      calls += 1;
+      clock += 60_000;
+      return Promise.resolve({ json: { outcome: "maybe" } as unknown as Curation, tokensIn: 2500, tokensOut: 90 });
+    },
+  });
+
+  await runBatch(d.deps);
+
+  assertEquals(calls, 1, "no retry once it would pass the deadline");
+  assertEquals(d.requeued, [1], "the item goes back on the queue");
+  assertEquals(d.retried.length, 0, "not counted as a failure");
+  assertEquals(d.written.outcomes.length, 0, "nothing recorded for it");
+  const closed = d.runs.at(-1) as { status: string; neurons: number };
+  assertEquals(closed.status, "ok", "the batch closes cleanly");
+  assertEquals(closed.neurons > 0, true, "the call that was made is still billed");
+  assertEquals(clock <= 100_000, true, "the batch ends inside its deadline");
+});
+
 Deno.test("curator_batch_opens_its_run_row_before_the_first_call", async () => {
   // D8 — the pg_cron call reaches this function through pg_net, which gives up
   // after 5 seconds. Nobody is listening for the response, so a batch that

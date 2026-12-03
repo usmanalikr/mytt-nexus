@@ -297,6 +297,17 @@ export async function runBatch(deps: CuratorDeps): Promise<void> {
       let problem = invalidCuration(curation);
 
       if (problem) {
+        // AC19 applies to the retry as much as to the next item. Without this
+        // check an invalid answer late in a batch bought a second full call,
+        // and on mtb that ran the worker into the platform's 150s limit: it
+        // was killed with its run row still "running" (3 Dec, 21:10 batch).
+        // A retry that would pass the deadline doesn't start; the item goes
+        // back on the queue uncounted, and is tried afresh in a later batch.
+        const lastCall = durations[durations.length - 1];
+        if (deps.now() + lastCall > deps.deadline) {
+          await deps.requeue(item.msg_id);
+          continue;
+        }
         // AC12 — one retry, not none and not a loop. There is no JSON mode on
         // this model (D5), so a malformed answer is expected occasionally.
         try {
