@@ -371,8 +371,9 @@ None. `em_tracker` and every other source is only read.
 | Supabase project URL and anon key | config | `.env.example`, and the cloud environment's variables; the anon key is public by design | — |
 | Your own sign-in token | secret | `SUPABASE_ACCESS_TOKEN` in your shell. `review`, `digest` and `status` read as you, so they need your token rather than a key | you |
 | **Exposed schemas** | config | Supabase dashboard → API settings. **`brain` and `brain_private` must be added**, or PostgREST serves neither and every CLI command returns 404. Found while building slice 4. Exposing a schema weakens nothing: row level security still decides every row | you, before slice 4 is used |
-| `brain_intake` connection | secret | Edge Function secret `BRAIN_INTAKE_DB_URL` | you, after the migration |
-| `brain_curator` connection | secret | Edge Function secret `BRAIN_CURATOR_DB_URL` | you, after the migration |
+| Role passwords | secret | Set once in the SQL editor after the migration: `alter role brain_intake with password '<value>'` and the same for `brain_curator`. The migration makes both roles able to log in (connection limit 10) but sets no password, so nobody can sign in as either until you do. Never written to a file or this repo. Added on 3 Dec: the roles were created `nologin`, so the functions could never have connected | you, after the migration |
+| `brain_intake` connection | secret | Edge Function secret `BRAIN_INTAKE_DB_URL`: the project's pooler URL in transaction mode (port 6543), signed in as `brain_intake.<project-ref>` with that role's password. The functions already turn off prepared statements, which transaction mode needs | you, after the migration |
+| `brain_curator` connection | secret | Edge Function secret `BRAIN_CURATOR_DB_URL`: the same, as `brain_curator.<project-ref>` | you, after the migration |
 | Ingest token | secret | Edge Function secret `BRAIN_INGEST_TOKEN`, and a **network secret** in the cloud environment for the project's host, sent as `X-Brain-Ingest-Token` and never as `Authorization` (D12) | you |
 | Curator trigger token | secret | Edge Function secret `BRAIN_CURATOR_TOKEN`, **and the same value in Supabase Vault** as `brain_curator_token` (`select vault.create_secret('<value>', 'brain_curator_token')`). The cron job reads it from Vault and sends it as `X-Brain-Curator-Token`; the function refuses any call without it and won't start if it is unset. Added by the review on 25 Nov: `brain-curator` must be deployed with `--no-verify-jwt` so `pg_net` can reach it, and without this token anyone with its URL could run batches and spend the neuron budget | you, before the cron job is unpaused |
 | Cloudflare account id | config | Edge Function secret `CF_ACCOUNT_ID` | you |
@@ -386,8 +387,8 @@ No secret is ever written to the repository or a file. Edge Function secrets are
 ## Rollout & rollback
 
 - **Release:**
-  1. Apply the migration, then add `brain` and `brain_private` to the project's exposed schemas.
-  2. Create the Cloudflare API token, the ingest token and the curator trigger token, set the Edge Function secrets, and put the curator trigger token in Vault as `brain_curator_token`.
+  1. Apply the migration, then add `brain` and `brain_private` to the project's exposed schemas, and set the two role passwords in the SQL editor.
+  2. Create the Cloudflare API token, the ingest token and the curator trigger token, set the Edge Function secrets (including the two database URLs), and put the curator trigger token in Vault as `brain_curator_token`.
   3. Deploy the `brain-ingest`, `brain-curator` and `brain-mcp` Edge Functions (`brain-ingest` and `brain-curator` with `--no-verify-jwt`; each checks its own token), once every automated test (AC1–AC16, AC19–AC23) passes. `CURATOR_PUBLISH_ENABLED` stays off.
   4. Unpause the cron job (the migration creates it paused) and do a hand-started `brain run` in a session; read the digest (AC18). Everything is flagged at this point, by design.
   5. Run the comparison check (AC17) on the real material the backfill has gathered, and read its measured neurons-per-item back into D8.
