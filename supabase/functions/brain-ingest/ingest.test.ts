@@ -72,6 +72,7 @@ function deps(): Deps & { items: Map<string, InboxItem>; queued: string[] } {
       return Promise.resolve();
     },
     readWatermarks: () => Promise.resolve([...watermarks].map(([source, watermark]) => ({ source, watermark }))),
+    recordGather: () => Promise.resolve(),
   };
 }
 

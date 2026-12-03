@@ -27,6 +27,16 @@ export interface ScopeRule {
   in_scope: boolean;
 }
 
+/** One brain.runs row of kind 'gather' (Q8, AC29). Counts only: what was
+ *  gathered stays in brain_private. */
+export interface GatherRun {
+  started_at: string;
+  status: "ok" | "failed";
+  items_taken: number;
+  items_done: number;
+  error: string | null;
+}
+
 export interface Deps {
   token: string;
   scopeRules: ScopeRule[];
@@ -34,6 +44,7 @@ export interface Deps {
   sendToReview(item: InboxItem): Promise<void>;
   setWatermark(source: string, at: string): Promise<void>;
   readWatermarks(): Promise<{ source: string; watermark: string }[]>;
+  recordGather(run: GatherRun): Promise<void>;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -171,6 +182,9 @@ export async function handler(request: Request, deps: Deps): Promise<Response> {
   const problem = invalidBatch(body);
   if (problem) return json({ error: problem }, 400);
 
+  // From here on this is a gather, and it leaves a run row (AC29). A probe or a
+  // malformed body above does not: the endpoint is public.
+  const startedAt = new Date().toISOString();
   const batch = body as IngestBatch;
   let accepted = 0;
   let queued = 0;
@@ -230,6 +244,16 @@ export async function handler(request: Request, deps: Deps): Promise<Response> {
   for (const mark of batch.watermarks ?? []) {
     await deps.setWatermark(mark.source, mark.watermark);
   }
+
+  // Inside the batch's transaction, so the row and the items land together.
+  // A batch that rolls back records a failed row from deps.ts instead.
+  await deps.recordGather({
+    started_at: startedAt,
+    status: "ok",
+    items_taken: batch.items.length,
+    items_done: accepted,
+    error: null,
+  });
 
   return json({ accepted, queued, sent_to_review: sentToReview, rejected, withheld });
 }

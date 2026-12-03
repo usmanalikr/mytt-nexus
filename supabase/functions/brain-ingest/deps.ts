@@ -11,7 +11,7 @@
 // make them invisible to the curator for good.
 
 import postgres from "npm:postgres@3";
-import type { Deps, ScopeRule } from "./index.ts";
+import type { Deps, GatherRun, ScopeRule } from "./index.ts";
 import type { InboxItem } from "../_shared/types.ts";
 
 const DB_URL = "BRAIN_INTAKE_DB_URL";
@@ -45,6 +45,16 @@ export async function serveWithDatabaseDeps(
       });
     } catch (error) {
       console.error("brain-ingest: batch rolled back", error);
+      // The batch's own run row rolled back with it, so the failure is recorded
+      // here, outside that transaction: a gather that failed must still leave
+      // evidence (D8, AC29). No content, and no error text, which could quote it.
+      await bind(sql).recordGather({
+        started_at: new Date().toISOString(),
+        status: "failed",
+        items_taken: 0,
+        items_done: 0,
+        error: "the batch was not stored",
+      }).catch((e: unknown) => console.error("brain-ingest: the failed run was not recorded", e));
       return new Response(JSON.stringify({ error: "the batch was not stored" }), {
         status: 500,
         headers: { "Content-Type": "application/json" },
@@ -117,6 +127,16 @@ function bind(sql: any): Omit<Deps, "token" | "scopeRules"> {
           watermark = greatest(brain_private.sources.watermark, excluded.watermark),
           last_run_at = now(),
           updated_at = now()
+      `;
+    },
+
+    async recordGather(run: GatherRun) {
+      // brain_intake may only insert gather rows, and cannot read them back
+      // (AC30), so no RETURNING.
+      await sql`
+        insert into brain.runs (kind, started_at, finished_at, status, items_taken, items_done, error)
+        values ('gather', ${run.started_at}, now(), ${run.status},
+                ${run.items_taken}, ${run.items_done}, ${run.error})
       `;
     },
 
