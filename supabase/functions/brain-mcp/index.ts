@@ -38,6 +38,9 @@ export interface McpDeps {
   userId: string;
   tierOf(userId: string): Promise<number | null>;
   query(options: QueryOptions): Promise<TeamItem[]>;
+  /** brain.status(), as the caller. The database decides what is in it (Q6,
+   *  AC24); NULL means the caller may see nothing. */
+  status(): Promise<Record<string, unknown> | null>;
   logAccess(row: Record<string, unknown>): Promise<void>;
   usesServiceKey: boolean;
 }
@@ -91,6 +94,14 @@ export const TOOLS = [
       required: ["topic"],
     },
   },
+  {
+    name: "status",
+    description:
+      "Is the brain working? When the curator and the gather last ran and whether either has stalled, " +
+      "how many items wait to be curated, and how fresh the sources are. The owner also sees recent runs, " +
+      "open flags and each source.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ] as const;
 
 export async function sha256Hex(text: string): Promise<string> {
@@ -137,6 +148,10 @@ function optionsFor(tool: string, args: Record<string, unknown>): QueryOptions {
         order: "occurred_at",
         limit: 100,
       };
+    case "status":
+      // Not a query over items: callStatus answers it. No options, so the
+      // audit line carries no hash.
+      return {};
     default:
       throw new Error(`unknown tool: ${tool}`);
   }
@@ -177,9 +192,20 @@ export async function callTool(
   return { items: rows.map(present) };
 }
 
+/** The status tool (Q6). What is in the answer is brain.status()'s decision,
+ *  not this function's: it adds nothing and removes nothing (AC25). */
+export async function callStatus(
+  deps: McpDeps,
+): Promise<{ status: Record<string, unknown> } | { items: [] }> {
+  const status = await deps.status();
+  await deps.logAccess(await auditLine(deps, "status", {}, status ? 1 : 0));
+  // NULL reads exactly like every other tool's nothing.
+  return status ? { status } : { items: [] };
+}
+
 // --- MCP over HTTP ---------------------------------------------------------
 
-/** Enough of MCP to serve four read-only tools. Written out rather than taken
+/** Enough of MCP to serve five read-only tools. Written out rather than taken
  *  from a library because jsr.io and npm are not reachable from every
  *  environment this runs in, and because the surface is this small. */
 export async function handleRpc(
@@ -218,7 +244,7 @@ export async function handleRpc(
         return reply({ content: [{ type: "text", text: JSON.stringify({ items: [] }) }] });
       }
 
-      const result = await callTool(name, args, deps);
+      const result = name === "status" ? await callStatus(deps) : await callTool(name, args, deps);
       return reply({ content: [{ type: "text", text: JSON.stringify(result) }] });
     }
 

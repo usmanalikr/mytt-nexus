@@ -91,6 +91,22 @@ export function depsForToken(token: string, userId: string): McpDeps {
       return await response.json();
     },
 
+    async status(): Promise<Record<string, unknown> | null> {
+      // brain.status() is SECURITY DEFINER and decides for itself what this
+      // caller may see (Q6, AC24). It still runs as the caller: their token
+      // is what tells it who they are.
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/status`, {
+        method: "POST",
+        headers: restHeaders(token, "brain", true),
+        body: "{}",
+      });
+      if (!response.ok) {
+        console.error("brain-mcp: status refused", response.status);
+        return null;
+      }
+      return await response.json();
+    },
+
     async logAccess(row: Record<string, unknown>) {
       // Written as the caller, under the caller_appends policy: they may add
       // a line about themselves and read none of it back. A failure here must
