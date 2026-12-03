@@ -26,18 +26,29 @@ comment on schema brain is
 
 -- ---------------------------------------------------------------------------
 -- Roles (D2). Neither has any right on em_tracker.
+--
+-- Each Edge Function connects AS its role (BRAIN_INTAKE_DB_URL,
+-- BRAIN_CURATOR_DB_URL), so both can log in. Neither has a password here:
+-- nobody can sign in as them until Usman sets one in the SQL editor
+-- (`alter role brain_intake with password '...'`), and no password is ever in
+-- this repo. A small connection limit caps what a leaked one could hold open.
 -- ---------------------------------------------------------------------------
 
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'brain_intake') then
-    create role brain_intake nologin;
+    create role brain_intake;
   end if;
   if not exists (select 1 from pg_roles where rolname = 'brain_curator') then
-    create role brain_curator nologin;
+    create role brain_curator;
   end if;
 end
 $$;
+
+-- An ALTER rather than options on CREATE, so re-applying to an older copy of
+-- the roles fixes them too. It leaves any password already set alone.
+alter role brain_intake  login connection limit 10;
+alter role brain_curator login connection limit 10;
 
 -- ---------------------------------------------------------------------------
 -- brain_private
@@ -336,10 +347,12 @@ create policy owner_manages_members on brain.members
   using (brain.is_owner()) with check (brain.is_owner());
 
 -- The MCP service appends to the access log as the caller; only the owner reads it.
+-- Members only: with sign-up on, anyone can be `authenticated`, and a stranger's
+-- forged rows would sit among the real ones in the audit trail.
 drop policy if exists caller_appends on brain.access_log;
 create policy caller_appends on brain.access_log
   for insert to public
-  with check (user_id = auth.uid());
+  with check (user_id = auth.uid() and brain.caller_tier() is not null);
 
 drop policy if exists owner_reads_log on brain.access_log;
 create policy owner_reads_log on brain.access_log
