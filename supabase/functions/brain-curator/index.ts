@@ -21,7 +21,6 @@
 
 import {
   CURATOR_DEFAULTS,
-  CURATOR_TOKEN_HEADER,
   type Curation,
   type CuratedItem,
   type CuratorSettings,
@@ -29,13 +28,11 @@ import {
   type ScreenHit,
 } from "../_shared/types.ts";
 import { screenText } from "../_shared/screen.ts";
-import { headerTokenMatches } from "../_shared/token.ts";
+import { ModelRefused } from "./shared.ts";
 
-/** Whether this request may start a batch. Checked before anything else,
- *  including opening a database connection's worth of work. */
-export function triggerAllowed(request: Request, expected: string): boolean {
-  return headerTokenMatches(request, CURATOR_TOKEN_HEADER, expected);
-}
+// Defined in shared.ts so deps.ts and model.ts never import a value from this
+// file; see the note there.
+export { ModelRefused, triggerAllowed } from "./shared.ts";
 
 export interface QueuedItem {
   msg_id: number;
@@ -52,12 +49,6 @@ export interface QueuedItem {
 /** A model call failed, and has failed too often to try again. */
 export const MAX_ATTEMPTS = 3;
 
-/** The model refused the request outright: over the free limit, a bad token,
- *  a retired model. Every later call in the batch would be refused too, so
- *  the batch stops rather than counting a failure against each item. */
-export class ModelRefused extends Error {
-  override name = "ModelRefused";
-}
 
 export interface RecordExtra {
   /** Which attempt this outcome came from, 1 to MAX_ATTEMPTS. */

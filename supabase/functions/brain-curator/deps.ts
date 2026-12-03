@@ -9,7 +9,8 @@
 
 import postgres from "npm:postgres@3";
 import { CURATOR_DEFAULTS, type Curation, type CuratedItem } from "../_shared/types.ts";
-import { type CuratorDeps, type QueuedItem, type RecordExtra, triggerAllowed } from "./index.ts";
+import type { CuratorDeps, QueuedItem, RecordExtra } from "./index.ts";
+import { triggerAllowed } from "./shared.ts";
 import { callWorkersAI } from "./model.ts";
 
 const DB_URL = "BRAIN_CURATOR_DB_URL";
