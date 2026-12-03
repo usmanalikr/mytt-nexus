@@ -59,7 +59,7 @@ MyTT's knowledge is scattered across ClickUp, the stakeholder sheet, Fireflies, 
 - **The screen**, and **the curator** with its tiered output.
 - **Review and the digest.**
 - **☁ The ingest Edge Function.**
-- **The MCP Edge Function**, with tools `search`, `get`, `decisions` and `timeline`.
+- **The MCP Edge Function**, with tools `search`, `get`, `decisions`, `timeline` and `status` (Q6).
 - **The neuron budget guard.**
 - **The tier sections** of the publishing policy.
 - **The comparison check** of the local model against Claude.
@@ -259,6 +259,8 @@ tests:
 | AC21 | ☁ The ingest endpoint is narrow | integration | no token or a wrong token → 401 and nothing written; a valid token → can write items and watermarks, and a read of `brain_private.items` through it is refused | `ingest_token_is_narrow.test.ts` | 1 |
 
 | AC22 | Nothing publishes until the comparison check passes | integration | `CURATOR_PUBLISH_ENABLED` off → every curated item is flagged and `brain.items` stays empty, whatever the model returned (D10) | `curator_publish_switch.test.ts` | 3 |
+| AC24 | ☁ The `status` tool shows members health, not detail | pgTAP | a tier-3 member calling `brain.status()` gets the curator's last run, the queue depth and the sources' freshness as counts, and no run errors, flag counts, source names or database size; the owner gets all of those; a caller with no `brain.members` row gets NULL; `anon` cannot call it (Q6) | `brain_status_visibility` | 5 |
+| AC25 | ☁ The `status` tool passes the database's answer through | integration | `status` returns what `brain.status()` returned, adding and removing nothing; a caller with no membership row gets the same empty answer as every other tool; the access-log line carries no content | `mcp_status_tool.test.ts` | 5 |
 | AC23 | The down migration is clean | pgTAP | apply up → down → up → both schemas, both roles, the queue and the cron job are gone after down and correct after the second up; `em_tracker` untouched throughout | `brain_down_migration` | 0 |
 
 Every test fails before its slice exists.
@@ -338,6 +340,7 @@ Briefs follow [plan-template.md](plan-template.md), and are written into the run
   - queries run with the caller's own token;
   - full-text search over `brain.items`;
   - writes the `access_log`;
+  - **a `status` tool (Q6),** answered by `brain.status()` in its own migration, `20261204090000_brain_status.sql`. It is `SECURITY DEFINER` because the queue, `brain.runs` and `brain_private.sources` are not readable by members, and `brain_private` is not exposed through the API. The function decides what each caller sees; the tool only passes it on;
   - comes with a README on connecting Claude Code, Claude Desktop and claude.ai.
 - **Slice 6:** `brain review` is an interactive terminal list of flags (publish, edit or withhold), with `--list` for a non-interactive view. It writes through Supabase's REST API signed in as you, the owner.
 - **Slice P:** adds the tier 1, 2 and 3 sections to the publishing policy, with an example of one source written for each tier. The rules that already exist are kept.
@@ -447,6 +450,7 @@ None. There's no user interface beyond the terminal.
 | Q2 | ☁ Do you sign off the cloud changes (D2, D6, D8, D12, slices 1 and 7, AC21)? | Usman | **Signed off except slice 7 (24 Nov).** D2, D6, D8, D12, slice 1 and AC21 are approved and unblocked. The scheduled gather is held until a hand-started `brain run` has passed AC18 and is signed off on its own |
 | Q3 | ☁ Meeting notes: copy `mytt/meetings/` into this repository's `meetings/`, or leave that source for Phase 1? | Usman | **Neither (24 Nov).** Meetings reach the brain through Supabase, where most of the material already is: `em_tracker.meetings`, `meeting_items` and `transcript_sentences`. The repository's `meetings/` folder is dropped from the allowlist and the local notes move to Phase 1 |
 | Q5 | Supabase's OAuth server draws no consent screen: it sends the browser to `<Site URL>/oauth/consent`, and mtb's Site URL is EM Tracker, which had no such page (found 3 Dec, on the first sign-in from Claude Code). Where should the consent page live? | Usman | **In EM Tracker (3 Dec).** A React page at `/oauth/consent` in the Keystone app (`src/pages/oauth-consent.tsx`, usmanalikr/em-tracker#8; #7 was a Next.js route the Vite app never served). It reuses the app's magic-link sign-in, shows the client and scopes, and approves or denies. It is outside this repository and this plan's allowlist; mtb's Site URL is unchanged, and it uses the app's existing Supabase settings |
+| Q6 | `brain status` needs the owner's `SUPABASE_ACCESS_TOKEN`, which nothing in the CLI obtains or renews, and other people will use the brain. How should they see whether it is working? | Usman | **A `status` tool on `brain-mcp` (4 Dec).** Members already sign in there through OAuth. A member sees health only: the curator's last run per kind and whether it has stalled, the queue depth, and how many sources there are, how many are stale and when the newest gather was. The owner also sees the last five runs with errors, neurons and model, the open flag count, each source's watermark and the database size. Whether publishing is on is not shown: it is an Edge Function secret the database cannot read. `brain status` in the CLI is unchanged for now |
 | Q4 | Should the backfill be paid for? About 83,000 neurons, roughly $0.92 of overage on a Workers Paid plan, against 5–9 days on the free allowance. Nothing depends on it finishing (D8) | Usman | Waiting — the free path is the default and needs no answer |
 
 ## Additional notes

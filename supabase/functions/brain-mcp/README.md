@@ -6,14 +6,20 @@ The MCP service is an Edge Function at:
 https://<project-ref>.supabase.co/functions/v1/brain-mcp
 ```
 
-It has four tools — `search`, `get`, `decisions` and `timeline` — and returns
-only what your tier allows. It never says that anything exists at a tier you
-cannot see, so an item you may not read looks exactly like one that is not
-there.
+It has five tools — `search`, `get`, `decisions`, `timeline` and `status` —
+and returns only what your tier allows. It never says that anything exists at a
+tier you cannot see, so an item you may not read looks exactly like one that is
+not there.
+
+`status` says whether the brain is working: when the curator and the gather
+last ran and whether either has stalled, how many items wait to be curated, and
+how fresh the sources are. The owner also sees the last five runs with their
+errors, the open flag count, each source and the database size. It is answered
+by `brain.status()` in the database, which decides what each caller sees (Q6).
 
 ## Before it will work
 
-1. **Apply the migration**, and give yourself a row in `brain.members`:
+1. **Apply the migrations** (both files in `supabase/migrations/`, in order), and give yourself a row in `brain.members`:
 
    ```sql
    insert into brain.members (user_id, tier, is_owner)
@@ -37,8 +43,14 @@ there.
 4. **Deploy:**
 
    ```bash
-   supabase functions deploy brain-mcp
+   supabase functions deploy brain-mcp --no-verify-jwt
    ```
+
+   `--no-verify-jwt` because an MCP client's first request carries no token:
+   it asks `/.well-known/oauth-protected-resource` where to sign in, and the
+   gateway's JWT check would refuse it before this function could answer. The
+   function still refuses every tool call without a token, and each query runs
+   as the caller.
 
 ## Connecting
 

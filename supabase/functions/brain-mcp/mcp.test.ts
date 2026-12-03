@@ -36,6 +36,7 @@ function deps(userId: string) {
         .filter((r) => !opts.id || r.id === opts.id)
         .filter((r) => !opts.query || `${r.title} ${r.body}`.toLowerCase().includes(opts.query.toLowerCase()));
     },
+    status: () => Promise.resolve(null),
     logAccess: (row) => {
       log.push(row);
       return Promise.resolve();

@@ -22,7 +22,8 @@ export PGPORT PGHOST
 export PGOPTIONS="-c client_min_messages=warning"
 PSQL="$PGBIN/psql -h $PGHOST -p $PGPORT -U postgres -v ON_ERROR_STOP=1 -q"
 
-UP="$ROOT/supabase/migrations/20261125090000_brain_phase0.sql"
+# Every migration, in filename order, as Supabase applies them.
+UP_ALL=("$ROOT"/supabase/migrations/*.sql)
 DOWN="$ROOT/supabase/down/20261125090000_brain_phase0_down.sql"
 HARNESS="$ROOT/supabase/tests/harness.sql"
 
@@ -46,6 +47,13 @@ start_cluster() {
   sleep 2
 }
 
+apply_up() {
+  local db="$1" file
+  for file in "${UP_ALL[@]}"; do
+    $PSQL -d "$db" -f "$file" >/dev/null
+  done
+}
+
 fresh_db() {
   local db="$1"
   $PSQL -d postgres -c "drop database if exists $db" >/dev/null
@@ -56,9 +64,9 @@ fresh_db() {
 start_cluster
 
 # --- the suite ---------------------------------------------------------------
-echo "# applying the up migration"
+echo "# applying the up migrations"
 fresh_db brain_test
-$PSQL -d brain_test -f "$UP" >/dev/null
+apply_up brain_test
 
 echo "# running pgTAP"
 pg_prove -h "$PGHOST" -p "$PGPORT" -U postgres -d brain_test \
@@ -80,7 +88,7 @@ count_objects() {
     + (select count(*) from pg_roles where rolname in ('brain_intake','brain_curator'))"
 }
 
-$PSQL -d brain_down_test -f "$UP" >/dev/null
+apply_up brain_down_test
 after_up="$(count_objects)"
 [ "$after_up" = "4" ] || { echo "not ok - up did not create 2 schemas and 2 roles (got $after_up)"; exit 1; }
 echo "ok 1 - up creates both schemas and both roles"
@@ -90,7 +98,7 @@ after_down="$(count_objects)"
 [ "$after_down" = "0" ] || { echo "not ok - down left $after_down objects behind"; exit 1; }
 echo "ok 2 - down leaves nothing behind"
 
-$PSQL -d brain_down_test -f "$UP" >/dev/null
+apply_up brain_down_test
 after_reup="$(count_objects)"
 [ "$after_reup" = "4" ] || { echo "not ok - up is not repeatable after down (got $after_reup)"; exit 1; }
 echo "ok 3 - up applies cleanly again after down"
