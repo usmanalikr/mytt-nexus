@@ -68,7 +68,6 @@ Deno.test("ingest_records_gather_run: a stored batch writes one gather row with 
   assertEquals(runs[0].status, "ok");
   assertEquals(runs[0].items_taken, 3, "items received");
   assertEquals(runs[0].items_done, 2, "items stored; the third went to review");
-  assertEquals(typeof runs[0].started_at, "string");
 });
 
 Deno.test("ingest_records_gather_run: the row carries no content", async () => {
@@ -79,7 +78,18 @@ Deno.test("ingest_records_gather_run: the row carries no content", async () => {
   for (const content of ["SECRET-TITLE", "SECRET-BODY", "clickup.tasks", "t-0"]) {
     assertEquals(text.includes(content), false, `${content} reached the run row`);
   }
-  assertEquals(Object.keys(runs[0]).sort(), ["error", "items_done", "items_taken", "started_at", "status"]);
+  assertEquals(Object.keys(runs[0]).sort(), ["error", "items_done", "items_taken", "status"]);
+});
+
+Deno.test("ingest_records_gather_run: the function sends no times; the database stamps them", () => {
+  // On mtb on 3 Dec the first gather row finished before it started: the start
+  // came from the function's clock and the finish from the database's. Both
+  // now come from the database (deps.ts), so the handler must not send one.
+  const { deps: d, runs } = deps();
+  return handler(post(batch(1)), d).then(() => {
+    assertEquals("started_at" in runs[0], false);
+    assertEquals("finished_at" in runs[0], false);
+  });
 });
 
 Deno.test("ingest_records_gather_run: a watermark-only batch is still a gather", async () => {
