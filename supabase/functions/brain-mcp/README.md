@@ -6,8 +6,9 @@ The MCP service is an Edge Function at:
 https://<project-ref>.supabase.co/functions/v1/brain-mcp
 ```
 
-It has five tools — `search`, `get`, `decisions`, `timeline` and `status` —
-and returns only what your tier allows. It never says that anything exists at a
+It has eight tools — `search`, `get`, `decisions`, `timeline`, `status`,
+`sprint`, `backlog_row` and `propose_change` — and returns only what your tier
+allows. It never says that anything exists at a
 tier you cannot see, so an item you may not read looks exactly like one that is
 not there.
 
@@ -17,9 +18,16 @@ how fresh the sources are. The owner also sees the last five runs with their
 errors, the open flag count, each source and the database size. It is answered
 by `brain.status()` in the database, which decides what each caller sees (Q6).
 
+`sprint` and `backlog_row` (Q7) group published items by the sprint their
+source names, or by the stakeholder-sheet row and the ClickUp tickets it names.
+Phase 0 has no links table, so these links are found by mention. `sprint` with
+no name takes the latest sprint. `propose_change` stores a suggested change to a
+ClickUp task, the sheet or a list, screened first. Nothing is ever applied, and
+only you and the owner can read your proposals.
+
 ## Before it will work
 
-1. **Apply the migrations** (both files in `supabase/migrations/`, in order), and give yourself a row in `brain.members`:
+1. **Apply the migrations** (every file in `supabase/migrations/`, in order), and give yourself a row in `brain.members`:
 
    ```sql
    insert into brain.members (user_id, tier, is_owner)

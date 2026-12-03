@@ -14,6 +14,8 @@
 //
 // Slice 5 owns this file.
 
+import { screenText } from "../_shared/screen.ts";
+
 export interface QueryOptions {
   id?: string;
   query?: string;
@@ -41,6 +43,9 @@ export interface McpDeps {
   /** brain.status(), as the caller. The database decides what is in it (Q6,
    *  AC24); NULL means the caller may see nothing. */
   status(): Promise<Record<string, unknown> | null>;
+  /** A brain.* function, as the caller (Q7). NULL when it refused or failed:
+   *  the tools never tell "you may not" from "there is nothing". */
+  rpc(fn: string, args: Record<string, unknown>): Promise<unknown | null>;
   logAccess(row: Record<string, unknown>): Promise<void>;
   usesServiceKey: boolean;
 }
@@ -102,7 +107,49 @@ export const TOOLS = [
       "open flags and each source.",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "sprint",
+    description:
+      "A sprint's items, grouped by kind: blockers are its risks, status items its progress. " +
+      "Leave the name out for the latest sprint. Only what your tier allows.",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", description: "For example \"Sprint 8\"." } },
+    },
+  },
+  {
+    name: "backlog_row",
+    description:
+      "A stakeholder-sheet row: the items made from it, and the items linked to it through the " +
+      "ClickUp tickets it names. Only what your tier allows.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "The row's sheet reference (e.g. Backlog!row3), or an item id from it." },
+      },
+      required: ["ref"],
+    },
+  },
+  {
+    name: "propose_change",
+    description:
+      "Propose a change to a ClickUp task, the stakeholder sheet or a ClickUp list. It is stored for " +
+      "the owner to decide. Nothing is applied.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target_kind: { type: "string", enum: ["clickup_task", "sheet_row", "clickup_list"] },
+        target_ref: { type: "string", description: "The task id, sheet row or list it is about." },
+        change: { type: "string", description: "Exactly what should change." },
+        reason: { type: "string", description: "Why." },
+        sources: { type: "array", items: { type: "string" }, description: "Ids of brain items behind it." },
+      },
+      required: ["target_kind", "target_ref", "change", "reason"],
+    },
+  },
 ] as const;
+
+const TARGET_KINDS = ["clickup_task", "sheet_row", "clickup_list"];
 
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -152,6 +199,13 @@ function optionsFor(tool: string, args: Record<string, unknown>): QueryOptions {
       // Not a query over items: callStatus answers it. No options, so the
       // audit line carries no hash.
       return {};
+    // Function tools (Q7): only the subject is kept, for the audit hash.
+    case "sprint":
+      return { query: args.name ? String(args.name) : undefined };
+    case "backlog_row":
+      return { id: String(args.ref ?? "") };
+    case "propose_change":
+      return { id: String(args.target_ref ?? "") };
     default:
       throw new Error(`unknown tool: ${tool}`);
   }
@@ -203,9 +257,55 @@ export async function callStatus(
   return status ? { status } : { items: [] };
 }
 
+/** sprint, backlog_row and propose_change (Q7). The database decides what is
+ *  in an answer; these only shape the call, screen what will be stored, and
+ *  log the call without content (AC28). */
+export async function callFunctionTool(
+  tool: "sprint" | "backlog_row" | "propose_change",
+  args: Record<string, unknown>,
+  deps: McpDeps,
+): Promise<Record<string, unknown>> {
+  const log = (rows: number) => auditLine(deps, tool, optionsFor(tool, args), rows).then(deps.logAccess);
+
+  if (tool === "sprint") {
+    const answer = await deps.rpc("sprint", { sprint_name: args.name ? String(args.name) : null });
+    await log(answer ? 1 : 0);
+    return answer ? { sprint: answer } : { items: [] };
+  }
+
+  if (tool === "backlog_row") {
+    const answer = await deps.rpc("backlog_row", { ref: String(args.ref ?? "") });
+    await log(answer ? 1 : 0);
+    return answer ? { backlog_row: answer } : { items: [] };
+  }
+
+  // propose_change. What a person or an agent writes here is stored, so it is
+  // screened first, like everything else that reaches the brain.
+  const notStored = (error: string) => ({ proposal: null, error });
+  const kind = String(args.target_kind ?? "");
+  if (!TARGET_KINDS.includes(kind)) {
+    await log(0);
+    return notStored(`target_kind must be one of ${TARGET_KINDS.join(", ")}`);
+  }
+  const proposal = await deps.rpc("propose_change", {
+    target_kind: kind,
+    target_ref: screenText(String(args.target_ref ?? "")).body,
+    change: screenText(String(args.change ?? "")).body,
+    reason: screenText(String(args.reason ?? "")).body,
+    sources: Array.isArray(args.sources) ? args.sources.map(String) : [],
+  });
+  await log(proposal ? 1 : 0);
+  return proposal
+    ? { proposal }
+    : notStored("the proposal was not stored: check that every source is an item you can see");
+}
+
+const FUNCTION_TOOLS = ["sprint", "backlog_row", "propose_change"] as const;
+
 // --- MCP over HTTP ---------------------------------------------------------
 
-/** Enough of MCP to serve five read-only tools. Written out rather than taken
+/** Enough of MCP to serve seven read-only tools and one that stores a
+ *  proposal. Written out rather than taken
  *  from a library because jsr.io and npm are not reachable from every
  *  environment this runs in, and because the surface is this small. */
 export async function handleRpc(
@@ -244,7 +344,11 @@ export async function handleRpc(
         return reply({ content: [{ type: "text", text: JSON.stringify({ items: [] }) }] });
       }
 
-      const result = name === "status" ? await callStatus(deps) : await callTool(name, args, deps);
+      const result = name === "status"
+        ? await callStatus(deps)
+        : (FUNCTION_TOOLS as readonly string[]).includes(name)
+        ? await callFunctionTool(name as typeof FUNCTION_TOOLS[number], args, deps)
+        : await callTool(name, args, deps);
       return reply({ content: [{ type: "text", text: JSON.stringify(result) }] });
     }
 

@@ -33,6 +33,7 @@ function deps(userId: string, answer: Record<string, unknown> | null = MEMBER_ST
       statusCalls++;
       return Promise.resolve(answer);
     },
+    rpc: () => Promise.resolve(null),
     logAccess: (row) => {
       log.push(row);
       return Promise.resolve();

@@ -107,6 +107,21 @@ export function depsForToken(token: string, userId: string): McpDeps {
       return await response.json();
     },
 
+    async rpc(fn: string, args: Record<string, unknown>): Promise<unknown | null> {
+      // A brain.* function, as the caller: their token is what tells it who
+      // they are (Q7). The arguments travel in the body, never the URL.
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+        method: "POST",
+        headers: restHeaders(token, "brain", true),
+        body: JSON.stringify(args),
+      });
+      if (!response.ok) {
+        console.error(`brain-mcp: ${fn} refused`, response.status);
+        return null;
+      }
+      return await response.json();
+    },
+
     async logAccess(row: Record<string, unknown>) {
       // Written as the caller, under the caller_appends policy: they may add
       // a line about themselves and read none of it back. A failure here must
