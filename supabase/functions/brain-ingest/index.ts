@@ -28,9 +28,10 @@ export interface ScopeRule {
 }
 
 /** One brain.runs row of kind 'gather' (Q8, AC29). Counts only: what was
- *  gathered stays in brain_private. */
+ *  gathered stays in brain_private. No times: the database stamps both from
+ *  its own clock, so a run can never finish before it starts (it once did, on
+ *  mtb, when the start came from this function's clock). */
 export interface GatherRun {
-  started_at: string;
   status: "ok" | "failed";
   items_taken: number;
   items_done: number;
@@ -184,7 +185,6 @@ export async function handler(request: Request, deps: Deps): Promise<Response> {
 
   // From here on this is a gather, and it leaves a run row (AC29). A probe or a
   // malformed body above does not: the endpoint is public.
-  const startedAt = new Date().toISOString();
   const batch = body as IngestBatch;
   let accepted = 0;
   let queued = 0;
@@ -248,7 +248,6 @@ export async function handler(request: Request, deps: Deps): Promise<Response> {
   // Inside the batch's transaction, so the row and the items land together.
   // A batch that rolls back records a failed row from deps.ts instead.
   await deps.recordGather({
-    started_at: startedAt,
     status: "ok",
     items_taken: batch.items.length,
     items_done: accepted,

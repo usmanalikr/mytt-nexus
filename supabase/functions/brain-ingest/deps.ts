@@ -49,7 +49,6 @@ export async function serveWithDatabaseDeps(
       // here, outside that transaction: a gather that failed must still leave
       // evidence (D8, AC29). No content, and no error text, which could quote it.
       await bind(sql).recordGather({
-        started_at: new Date().toISOString(),
         status: "failed",
         items_taken: 0,
         items_done: 0,
@@ -132,10 +131,11 @@ function bind(sql: any): Omit<Deps, "token" | "scopeRules"> {
 
     async recordGather(run: GatherRun) {
       // brain_intake may only insert gather rows, and cannot read them back
-      // (AC30), so no RETURNING.
+      // (AC30), so no RETURNING. Both times come from the database clock:
+      // now() is when the batch's transaction began, clock_timestamp() is now.
       await sql`
         insert into brain.runs (kind, started_at, finished_at, status, items_taken, items_done, error)
-        values ('gather', ${run.started_at}, now(), ${run.status},
+        values ('gather', now(), clock_timestamp(), ${run.status},
                 ${run.items_taken}, ${run.items_done}, ${run.error})
       `;
     },
