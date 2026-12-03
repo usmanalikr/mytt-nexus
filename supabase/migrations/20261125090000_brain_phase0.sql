@@ -498,7 +498,11 @@ do $$
 begin
   if exists (select 1 from pg_available_extensions where name = 'pgmq') then
     create extension if not exists pgmq;
-    perform pgmq.create('brain_curation');
+    -- pgmq.create is not safe to re-run (it fails adding an existing sequence
+    -- to the extension), so a second run of this file must skip it.
+    if not exists (select 1 from pgmq.list_queues() where queue_name = 'brain_curation') then
+      perform pgmq.create('brain_curation');
+    end if;
     -- The brain's own queue and nothing else (D2). A grant on every table in
     -- pgmq would let brain_intake, the role behind a public endpoint, read and
     -- delete messages in any other queue the project has.
@@ -541,7 +545,11 @@ begin
         );
       $cron$
     );
-    update cron.job set active = false where jobname = 'brain-curator-every-10-min';
+    -- Through pg_cron's own function: on Supabase the postgres role may read
+    -- cron.job but not update it.
+    perform cron.alter_job(
+      (select jobid from cron.job where jobname = 'brain-curator-every-10-min'),
+      active := false);
   else
     raise warning 'pg_cron not available: schedule skipped';
   end if;
