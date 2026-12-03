@@ -512,6 +512,12 @@ begin
     -- pgmq.read, set_vt, delete and metrics; send for a retry, which carries
     -- the item's failure count in a fresh message.
     execute 'grant select, insert, update, delete on pgmq.q_brain_curation to brain_curator';
+    -- The queue's msg_id comes from its own sequence: send needs usage (its
+    -- nextval), and metrics reads last_value, which needs select. Without
+    -- these the first batch on Supabase failed with "permission denied for
+    -- sequence q_brain_curation_msg_id_seq" (3 Dec).
+    execute 'grant usage on sequence pgmq.q_brain_curation_msg_id_seq to brain_intake';
+    execute 'grant usage, select on sequence pgmq.q_brain_curation_msg_id_seq to brain_curator';
   else
     raise warning 'pgmq not available: queue skipped (expected on a local test cluster)';
   end if;
