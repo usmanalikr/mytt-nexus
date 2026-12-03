@@ -5,7 +5,8 @@
 // Slice 3 owns this file.
 
 import type { Curation } from "../_shared/types.ts";
-import { type ModelAnswer, ModelRefused } from "./index.ts";
+import type { ModelAnswer } from "./index.ts";
+import { ModelRefused } from "./shared.ts";
 
 const CF_ACCOUNT = "CF_ACCOUNT_ID";
 const CF_TOKEN = "CF_API_TOKEN";

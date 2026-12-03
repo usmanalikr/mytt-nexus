@@ -465,6 +465,15 @@
     // },
   },
 
+  // A deploy uploads only the files a function imports. brain-curator reads
+  // policy.md at run time, so it has to be named here or it is left behind.
+  // scripts/prepare-functions.sh copies it from docs/PUBLISHING-POLICY.md.
+  "functions": {
+    "brain-curator": {
+      "static_files": ["./functions/brain-curator/policy.md"]
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,
