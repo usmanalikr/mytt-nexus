@@ -79,7 +79,7 @@ Also: `docs/HANDOFF.md`, `supabase/tests/local/` and the test counts in `CLAUDE.
 
 From the first gather's 23 items (short ones: tasks, chat messages, sheet rows) and the day's digest:
 
-- **112.5 neurons an item** (2,588 for 23), against the 36–64 the plan estimated. So **about 80 items a day** fit under the 9,000-neuron guard. D8 is updated.
+- **112.5 neurons an item** (2,588 for 23), against the 36–64 the plan estimated. **Inflated:** until 4 Dec every item paid for a retry, because the curator rejected answers without `source_item_id` (fixed). Re-measure; the real figure is likely about half. So **about 80 items a day** fit under the 9,000-neuron guard. D8 is updated.
 - **45–55 seconds a model call**, against 10–30. With the 110-second batch deadline, a batch curates **2 items, not 3**; the third goes back on the queue.
 - The full backfill (about 1,300 items) is therefore **about 16 days** on the free allowance.
 - Steady state is close to the free limit: a day with more than about 80 new items carries over.
@@ -157,6 +157,8 @@ The gather is split in two because the sources are connector tools in a session,
 ---
 
 ## 9. Known gaps and open items
+
+- **Every flag curated before the `source_item_id` fix (4 Dec) is an "invalid answer" flag, not a judgement.** Re-curate them once the fixed curator is deployed.
 
 - **The curator's proposed items are dropped while publishing is off.** A flag keeps only the reason; the tier, title and body the model proposed are lost. Reviewing flags is therefore of limited use. Keeping them is a migration and curator change, not yet agreed.
 - **The CLI's `status`, `digest` and `review` can't work on mtb:** they need `SUPABASE_ACCESS_TOKEN` (nothing obtains or renews it) and read `brain_private`, which isn't exposed. Use the `status` tool, and the SQL editor for digests and flags. Pointing `brain status` at `brain.status()` is a possible fix.
