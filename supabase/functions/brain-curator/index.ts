@@ -148,6 +148,17 @@ const LEFT_OUT = new Set([
  *  npm registry are not reachable from every environment this runs in, and
  *  because this is the one check standing between a chatty answer and the team
  *  layer — it should be readable here rather than a schema away. */
+/** The queue's id on the model's answer, before it is validated. The id never
+ *  comes from the model: an invented or mistaken one would attach the outcome
+ *  to another private item. And it must not decide validity either: Gemma
+ *  leaves it out, and until 4 Dec that turned every answer into an "invalid
+ *  answer" flag after a wasted retry (found by the first comparison check). */
+export function withQueueId(value: unknown, id: string): unknown {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? { ...(value as Record<string, unknown>), source_item_id: id }
+    : value;
+}
+
 export function invalidCuration(value: unknown): string | null {
   if (typeof value !== "object" || value === null) return "not an object";
   const c = value as Partial<Curation>;
@@ -293,7 +304,7 @@ export async function runBatch(deps: CuratorDeps): Promise<void> {
       durations.push(deps.now() - startedAt);
       spent += neuronsFor(settings.model, answer.tokensIn, answer.tokensOut);
 
-      let curation = answer.json;
+      let curation = withQueueId(answer.json, item.private_item_id) as Curation;
       let problem = invalidCuration(curation);
 
       if (problem) {
@@ -313,7 +324,7 @@ export async function runBatch(deps: CuratorDeps): Promise<void> {
         try {
           const retry = await deps.callModel({ prompt: prompt(await policy(), item), body });
           spent += neuronsFor(settings.model, retry.tokensIn, retry.tokensOut);
-          curation = retry.json;
+          curation = withQueueId(retry.json, item.private_item_id) as Curation;
           problem = invalidCuration(curation);
         } catch (error) {
           console.error(`brain-curator: retry failed for ${item.private_item_id}`, error);
@@ -325,8 +336,8 @@ export async function runBatch(deps: CuratorDeps): Promise<void> {
         curation = asFlagged(item, `the curator could not produce a valid answer: ${problem}`);
       }
 
-      // The id comes from the queue, never from the model: an invented or
-      // mistaken id would attach this outcome to another private item.
+      // Already set by withQueueId; set again so a flag built above carries it
+      // too. The id comes from the queue, never from the model.
       curation = { ...curation, source_item_id: item.private_item_id };
 
       if (!settings.publishEnabled && curation.outcome === "published") {

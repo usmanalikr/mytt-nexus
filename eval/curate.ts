@@ -12,7 +12,7 @@
 //
 // Slice 8 owns this file.
 
-import { invalidCuration, policy, prompt } from "../supabase/functions/brain-curator/index.ts";
+import { invalidCuration, policy, prompt, withQueueId } from "../supabase/functions/brain-curator/index.ts";
 import { callWorkersAI } from "../supabase/functions/brain-curator/model.ts";
 import { screenText } from "../supabase/functions/_shared/screen.ts";
 import { CURATOR_DEFAULTS, neuronsFor } from "../supabase/functions/_shared/types.ts";
@@ -48,16 +48,19 @@ for (const [n, item] of sample.entries()) {
   let parsed: unknown;
   let problem: string | null;
   try {
+    // The sample's id is set before validation, exactly as the curator does
+    // (withQueueId): the model's own id, or its absence, decides nothing.
     let answer = await callWorkersAI(MODEL, call);
     neurons += neuronsFor(MODEL, answer.tokensIn, answer.tokensOut);
-    problem = invalidCuration(answer.json);
+    parsed = withQueueId(answer.json, item.id);
+    problem = invalidCuration(parsed);
     if (problem) {
       // One retry, as the curator does (AC12).
       answer = await callWorkersAI(MODEL, call);
       neurons += neuronsFor(MODEL, answer.tokensIn, answer.tokensOut);
-      problem = invalidCuration(answer.json);
+      parsed = withQueueId(answer.json, item.id);
+      problem = invalidCuration(parsed);
     }
-    parsed = answer.json;
   } catch (error) {
     if (String(error).includes("(410)")) {
       console.error(String(error));

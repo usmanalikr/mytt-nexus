@@ -193,6 +193,42 @@ Deno.test("test_curator_validates_and_retries", async () => {
   assertEquals(d.written.outcomes[0].outcome, "published");
 });
 
+Deno.test("test_curator_validates_and_retries: an answer without an id is still valid", async () => {
+  // Found by the first comparison check on 4 Dec: Gemma leaves source_item_id
+  // out, the validator rejected every answer for it, and after the retry each
+  // item became an "invalid answer" flag. The id is overwritten with the
+  // queue's own a few lines later anyway, so it must not decide validity —
+  // it cost every item a retry and hid every real judgement.
+  let calls = 0;
+  const { source_item_id: _dropped, ...answerWithoutId } = published("i1");
+  const d = deps({
+    take: () => Promise.resolve(queued(1)),
+    callModel: () => {
+      calls += 1;
+      return Promise.resolve({ json: answerWithoutId as unknown as Curation, tokensIn: 2500, tokensOut: 500 });
+    },
+  });
+
+  await runBatch(d.deps);
+
+  assertEquals(calls, 1, "no retry for a missing id");
+  assertEquals(d.written.outcomes[0].outcome, "published", "the model's judgement is kept");
+  assertEquals(d.written.outcomes[0].source_item_id, "i1", "with the queue's id");
+});
+
+Deno.test("test_curator_validates_and_retries: the model's id never wins", async () => {
+  // The other half of the same rule: an id the model invents is replaced by
+  // the queue's before anything is recorded.
+  const d = deps({
+    take: () => Promise.resolve(queued(1)),
+    callModel: () => Promise.resolve({ json: published("someone-elses-item"), tokensIn: 2500, tokensOut: 500 }),
+  });
+
+  await runBatch(d.deps);
+
+  assertEquals(d.written.outcomes[0].source_item_id, "i1");
+});
+
 Deno.test("test_curator_flags_after_the_retry_fails", async () => {
   // AC12 — the second failure flags rather than dropping the item or guessing.
   const d = deps({

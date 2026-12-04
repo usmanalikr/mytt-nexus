@@ -49,7 +49,7 @@ Written by slice 0:
 - Contract check: `python3 contract/check.py` — the patterns compile in both Python and JavaScript, the schemas are valid, and the screen redacts what it must. Run this after any change to `contract/`.
 - pgTAP: `supabase/tests/run.sh` — starts a throwaway Postgres, applies the migrations, runs the access-rule tests and the up/down/up check.
 - Python tests: `python3 -m pytest` — 142 tests. Needs Python 3.11 or later: on a Mac, `python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev]'`, then `.venv/bin/python -m pytest`.
-- Edge Function tests: `deno test -A supabase/functions` — 111 tests, type-checked. They import nothing from the network: jsr.io is outside the allowlist, so they use `node:assert` through `_shared/testing.ts`.
+- Edge Function tests: `deno test -A supabase/functions` — 113 tests, type-checked. They import nothing from the network: jsr.io is outside the allowlist, so they use `node:assert` through `_shared/testing.ts`.
 - Type-check the shared types: `deno check supabase/functions/_shared/types.ts`
 
 - Database tests on a Mac, where pgTAP can't be installed: `supabase/tests/local/run-local.sh` — every `supabase/tests/0*.sql` against a throwaway Postgres 17 with a pgTAP stand-in, plus down/up for each later migration. Not a substitute for `run.sh` in the cloud.
